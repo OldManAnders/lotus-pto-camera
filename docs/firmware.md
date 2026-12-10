@@ -79,8 +79,8 @@ The checked-in defaults are rig 1 (`192.168.1.101`, hostname
 must equal `STATIC_IP` and `setups.<rig>.microcontroller.port` must equal
 `HTTP_PORT`.
 
-The host-side network is set up by `network/setup_ethernet.sh`, which puts the
-host at `192.168.1.1`. See [getting-started](getting-started.md).
+The host-side network setup puts the host at `192.168.1.1`. See
+[getting-started](getting-started.md#ethernet-interface) for the nmcli commands.
 
 ## Timing and safety
 

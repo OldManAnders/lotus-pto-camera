@@ -150,8 +150,9 @@ the PoE switches. In the checked-in file both point at the same switch. Only
 currently unused, since the RP2350 board is 5 V-powered (USB-C / 5 V pads) and
 not PoE-powered. The `unifi` block is passed straight to the controller client.
 `verify_ssl` is false for the self-signed certificate on a local controller.
-These credentials also appear in `network/probe_unifi.sh`, which you can use to
-confirm they work.
+These credentials also appear in the UniFi probe in
+[getting-started](getting-started.md#probe-the-unifi-controller), which you can
+use to confirm they work.
 
 ## Filename rules
 

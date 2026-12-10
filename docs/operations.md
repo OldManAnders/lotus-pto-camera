@@ -179,7 +179,8 @@ Start with the log file or `journalctl` and find the failing event.
   key under `setups`. The message lists the available rigs.
 - `unifi_initialization_failure` or `unifi_interface` error: the controller host
   or credentials in `network.unifi` are wrong, or the controller is down. Check
-  with `network/probe_unifi.sh`.
+  with the UniFi probe in
+  [getting-started](getting-started.md#probe-the-unifi-controller).
 - `unifi_hardware` "Switch not found": `network.camera_switch_mac` does not
   match a device the controller reports.
 - `poe_control_failure` "not verified" or "Verification timed out": the switch
