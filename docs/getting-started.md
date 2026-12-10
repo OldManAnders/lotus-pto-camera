@@ -23,7 +23,7 @@ Software on the host:
   runtime.
 - `ffmpeg` for the timelapse and composite tools.
 - `python3-tk` for the capture and timelapse GUIs.
-- `jq` and `column` for `network/probe_unifi.sh`.
+- `jq` and `column` for probing the UniFi controller (below).
 - Docker if you want to run the UniFi controller on the same host.
 
 **Note:** `pypylon` requires the [Basler Pylon SDK](https://www.baslerweb.com/en/products/software/) installed on the host; the pip install alone is not enough.
@@ -45,36 +45,217 @@ pip install -r requirements.txt
 `ffmpeg`, `tkinter`, `jq`) are installed separately.
 
 ## Host network provisioning
-The `network/` scripts set up the capture host side. They are templates with
+
+The commands below set up the capture host side. They are templates with
 hardcoded interface names (`enp6s0`), addresses, and paths. Check each value
 against your machine before running it.
 
-`network/setup_ethernet.sh` creates an nmcli connection named `local-lotusnet`
-on `enp6s0` with the static address `192.168.1.1/24` and brings it up. The host
-is the `.1` address on the private network.
+### Ethernet interface
+
+This creates an nmcli connection named `local-lotusnet` on `enp6s0` with the
+static address `192.168.1.1/24` and brings it up. The host is the `.1`
+address on the private network.
 
 ```bash
-sudo ./network/setup_ethernet.sh
+sudo nmcli con add type ethernet ifname enp6s0 con-name local-lotusnet \
+ipv4.method manual ipv4.addresses 192.168.1.1/24 \
+ipv6.method disabled \
+connection.autoconnect yes
+
+sudo nmcli con up local-lotusnet
 ```
 
-`network/setup_ip_tables.sh` adds a NAT masquerade rule for `enp6s0` and saves
-it with `iptables-persistent`, so the rule survives a reboot.
+### NAT masquerade
+
+This adds a NAT masquerade rule for `enp6s0` and saves it with
+`iptables-persistent`, so the rule survives a reboot.
 
 ```bash
-sudo ./network/setup_ip_tables.sh
+sudo iptables -t nat -A POSTROUTING -o enp6s0 -j MASQUERADE
+
+sudo apt install iptables-persistent
+sudo netfilter-persistent save
 ```
 
-`network/start_unifi_controller.sh` runs the `jacobalberty/unifi` controller in
-Docker with host networking and its config volume at `/home/aau/unifi/`.
+### UniFi controller in Docker
+
+This runs the `jacobalberty/unifi` controller in Docker with host networking
+and its config volume at `/home/aau/unifi/`.
 
 ```bash
-./network/start_unifi_controller.sh
+#!/bin/bash
+sudo docker run -d \
+  --name=unifi-controller \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  -v /home/aau/unifi/:/config/ \
+  --network=host \
+  --restart unless-stopped \
+  jacobalberty/unifi:latest
 ```
 
-`network/probe_unifi.sh` logs into the controller, lists connected clients and
-infrastructure devices, and tests the device endpoints. Use it to confirm the
-controller address, credentials, and that the switch is visible. The login
-address and credentials are set at the top of the script.
+### Probe the UniFi controller
+
+This logs into the controller, lists connected clients and infrastructure
+devices, and tests the device endpoints. Use it to confirm the controller
+address, credentials, and that the switch is visible. The login address and
+credentials are set at the top of the block (`UNIFI_HOST`, `USERNAME`,
+`PASSWORD`); set `DEVICE_ID` near the end to your switch before running it,
+as the last block sends a `PUT` that sets `poe_mode` to `off` on port 3.
+
+```bash
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Configuration
+UNIFI_HOST="https://192.168.1.5:8443"
+USERNAME="aau"
+PASSWORD="aau"
+
+COOKIE_JAR=$(mktemp)
+
+cleanup() {
+    rm -f "$COOKIE_JAR"
+}
+trap cleanup EXIT
+
+echo "Logging into UniFi..."
+
+LOGIN_RESPONSE=$(curl -sk \
+    -c "$COOKIE_JAR" \
+    -H "Content-Type: application/json" \
+    -X POST \
+    "${UNIFI_HOST}/api/auth/login" \
+    -d "{
+        \"username\":\"${USERNAME}\",
+        \"password\":\"${PASSWORD}\"
+    }")
+
+if ! echo "$LOGIN_RESPONSE" | jq -e '.meta.rc == "ok"' >/dev/null 2>&1; then
+    echo "Login via /api/auth/login failed, trying /api/login..."
+
+    LOGIN_RESPONSE=$(curl -sk \
+        -c "$COOKIE_JAR" \
+        -H "Content-Type: application/json" \
+        -X POST \
+        "${UNIFI_HOST}/api/login" \
+        -d "{
+            \"username\":\"${USERNAME}\",
+            \"password\":\"${PASSWORD}\"
+        }")
+
+    if ! echo "$LOGIN_RESPONSE" | jq -e '.meta.rc == "ok"' >/dev/null 2>&1; then
+        echo "ERROR: Login failed"
+        exit 1
+    fi
+fi
+
+echo "Finding site..."
+
+SITE=$(curl -sk \
+    -b "$COOKIE_JAR" \
+    "${UNIFI_HOST}/api/self/sites" |
+    jq -r '.data[0].name')
+
+if [[ -z "$SITE" || "$SITE" == "null" ]]; then
+    echo "ERROR: Could not determine site name"
+    exit 1
+fi
+
+echo "Using site: $SITE"
+echo
+
+CLIENTS=$(curl -sk \
+    -b "$COOKIE_JAR" \
+    "${UNIFI_HOST}/proxy/network/api/s/${SITE}/stat/sta")
+
+if ! echo "$CLIENTS" | jq -e '.data' >/dev/null 2>&1; then
+    echo "Falling back to legacy endpoint..."
+
+    CLIENTS=$(curl -sk \
+        -b "$COOKIE_JAR" \
+        "${UNIFI_HOST}/api/s/${SITE}/stat/sta")
+fi
+
+echo "Connected Clients"
+echo "================="
+
+echo "$CLIENTS" | jq -r '
+.data[] |
+[
+    (.hostname // .name // "unknown"),
+    (.ip // "unknown"),
+    .mac,
+    (if .is_wired then "wired" else "wireless" end)
+] | @tsv' |
+column -t -s $'\t'
+
+
+DEVICES=$(curl -sk \
+    -b "$COOKIE_JAR" \
+    "${UNIFI_HOST}/proxy/network/api/s/${SITE}/stat/device")
+
+if ! echo "$DEVICES" | jq -e '.data' >/dev/null 2>&1; then
+    DEVICES=$(curl -sk \
+        -b "$COOKIE_JAR" \
+        "${UNIFI_HOST}/api/s/${SITE}/stat/device")
+fi
+
+echo
+echo "Infrastructure Devices"
+echo "======================"
+
+echo "$DEVICES" | jq -r '
+.data[] |
+[
+    (.name // .hostname // "unknown"),
+    (.ip // "unknown"),
+    .mac,
+    .type,
+    .model
+] | @tsv' |
+column -t -s $'\t'
+
+echo
+echo "Testing device endpoints..."
+echo "==========================="
+
+for endpoint in \
+  "/api/s/${SITE}/stat/device" \
+  "/proxy/network/api/s/${SITE}/stat/device" \
+  "/proxy/network/api/s/${SITE}/rest/device"
+do
+  echo
+  echo "=== $endpoint ==="
+
+  curl -sk \
+    -b "$COOKIE_JAR" \
+    "${UNIFI_HOST}${endpoint}" | head -c 200
+
+  echo
+done
+ 
+echo "check if endpoints are updateable"
+echo "================================="
+echo
+
+DEVICE_ID="6a2915d03975d15367505f45"
+
+curl -sk -i \
+  -b "$COOKIE_JAR" \
+  -H "Content-Type: application/json" \
+  -X PUT \
+  "${UNIFI_HOST}/api/s/${SITE}/rest/device/${DEVICE_ID}" \
+  -d '{
+        "port_overrides":[
+          {
+            "port_idx":3,
+            "poe_mode":"off"
+          }
+        ]
+      }'
+```
 
 ## Configure
 
