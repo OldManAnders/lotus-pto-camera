@@ -1,49 +1,7 @@
-# RP2350 microcontroller model: light defaults and named presets.
-# The file stem is the model; preset values are forwarded to /leds.
+# RP2350 microcontroller model: light defaults.
+# The file stem is the model; presets live in config/presets/lighting_configs.yaml
+# and their values are forwarded to /leds.
 defaults:
   led1: 100  # Strength in 8 bit values (0-255)
   led2: 100
   led3: 100
-
-presets:
-  default: {}
-
-  lightsOff:
-    led1: 0
-    led2: 0
-    led3: 0
-
-  demoLed1Full:
-    led1: 255
-    led2: 0
-    led3: 0
-
-  demoLed2Full:
-    led1: 0
-    led2: 255
-    led3: 0
-
-  demoLed3Full:
-    led1: 0
-    led2: 0
-    led3: 255
-
-  demoAll:
-    led1: 175
-    led2: 175
-    led3: 175
-
-  demoPair1:
-    led1: 175
-    led2: 175
-    led3: 0
-
-  demoPair2:
-    led1: 175
-    led2: 0
-    led3: 175
-
-  demoPair3:
-    led1: 0
-    led2: 175
-    led3: 175

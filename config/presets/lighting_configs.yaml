@@ -1,0 +1,51 @@
+# Lighting presets, keyed by preset name, applied over a model's defaults.
+# Each preset lists the microcontroller models it serves; values are forwarded
+# to /leds (8 bit strengths, 0-255).
+
+lightsOff:
+  compatible_models: [rp2350]
+  led1: 0
+  led2: 0
+  led3: 0
+
+demoLed1Full:
+  compatible_models: [rp2350]
+  led1: 255
+  led2: 0
+  led3: 0
+
+demoLed2Full:
+  compatible_models: [rp2350]
+  led1: 0
+  led2: 255
+  led3: 0
+
+demoLed3Full:
+  compatible_models: [rp2350]
+  led1: 0
+  led2: 0
+  led3: 255
+
+demoAll:
+  compatible_models: [rp2350]
+  led1: 175
+  led2: 175
+  led3: 175
+
+demoPair1:
+  compatible_models: [rp2350]
+  led1: 175
+  led2: 175
+  led3: 0
+
+demoPair2:
+  compatible_models: [rp2350]
+  led1: 175
+  led2: 0
+  led3: 175
+
+demoPair3:
+  compatible_models: [rp2350]
+  led1: 0
+  led2: 175
+  led3: 175
