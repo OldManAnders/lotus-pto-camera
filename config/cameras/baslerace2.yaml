@@ -1,0 +1,163 @@
+# Basler ace 2 camera model: GenICam defaults and named presets.
+# Preset values are the keys documented in docs/basler_camera_nodes.md.
+# Ranges are not validated here; the camera adapter applies them.
+defaults:
+  # Image format settings
+  Width: 3548
+  Height: 3548
+  OffsetX: 0
+  OffsetY: 4
+  BslColorSpace: "sRgb"
+  PixelFormat: "BayerRG8"
+  LUTEnable: True
+  # Image capture settings
+  ExposureTime: 75000.0
+  Gain: 0.0
+  gamma: 1.0
+  # Video settings
+  AcquisitionFrameRateEnable: True
+  AcquisitionFrameRate: 2.0
+  # Auto settings
+  AutoROIHeight: 3548
+  AutoROIWidth: 3548
+  AutoROIOffsetX: 0
+  AutoROIOffsetY: 4
+  AutoTargetBrightness: 0.5   # Between 0.0 and 1.0
+  AutoFunction: "MinimizeGain"  # "MinimizeGain" or "MinimizeExposureTime"
+  ExposureAuto: "Continuous"    # 'Off', 'Once', 'Continuous'
+  AutoExposureTimeLowerLimit: 10000.0
+  AutoExposureTimeUpperLimit: 150000.0
+  GainAuto: "Off"               # 'Off', 'Once', 'Continuous'
+  AutoGainLowerLimit: 0
+  AutoGainUpperLimit: 5
+  BalanceWhiteAuto: "Continuous"  # 'Off', 'Once', 'Continuous'
+
+presets:
+  default: {}
+
+  40pAutoExp:
+    AutoTargetBrightness: 0.4
+
+  30pAutoExp:
+    AutoTargetBrightness: 0.3
+
+  20pAutoExp:
+    AutoTargetBrightness: 0.2
+
+  # Sample-specific crop settings for a 4x4 grid of samples on the sensor.
+  # Offsets must be divisible by 2.
+  samplecrop:
+    Width: 850
+    Height: 850
+
+  sample00:
+    base: samplecrop
+    OffsetX: 134
+    OffsetY: 52
+    AutoOffsetX: 258
+    AutoOffsetY: 177
+
+  sample10:
+    base: samplecrop
+    OffsetX: 964
+    OffsetY: 36
+    AutoOffsetX: 1089
+    AutoOffsetY: 161
+
+  sample20:
+    base: samplecrop
+    OffsetX: 1806
+    OffsetY: 48
+    AutoOffsetX: 1932
+    AutoOffsetY: 173
+
+  sample30:
+    base: samplecrop
+    OffsetX: 2666
+    OffsetY: 26
+    AutoOffsetX: 2791
+    AutoOffsetY: 150
+
+  sample01:
+    base: samplecrop
+    OffsetX: 156
+    OffsetY: 984
+    AutoOffsetX: 281
+    AutoOffsetY: 1109
+
+  sample11:
+    base: samplecrop
+    OffsetX: 984
+    OffsetY: 990
+    AutoOffsetX: 1109
+    AutoOffsetY: 1116
+
+  sample21:
+    base: samplecrop
+    OffsetX: 1812
+    OffsetY: 984
+    AutoOffsetX: 1936
+    AutoOffsetY: 1109
+
+  sample31:
+    base: samplecrop
+    OffsetX: 2626
+    OffsetY: 942
+    AutoOffsetX: 2752
+    AutoOffsetY: 1066
+
+  sample02:
+    base: samplecrop
+    OffsetX: 140
+    OffsetY: 1816
+    AutoOffsetX: 265
+    AutoOffsetY: 1940
+
+  sample12:
+    base: samplecrop
+    OffsetX: 976
+    OffsetY: 1770
+    AutoOffsetX: 1101
+    AutoOffsetY: 1894
+
+  sample22:
+    base: samplecrop
+    OffsetX: 1800
+    OffsetY: 1758
+    AutoOffsetX: 1925
+    AutoOffsetY: 1882
+
+  sample32:
+    base: samplecrop
+    OffsetX: 2604
+    OffsetY: 1750
+    AutoOffsetX: 2729
+    AutoOffsetY: 1875
+
+  sample03:
+    base: samplecrop
+    OffsetX: 134
+    OffsetY: 2698
+    AutoOffsetX: 258
+    AutoOffsetY: 2823
+
+  sample13:
+    base: samplecrop
+    OffsetX: 968
+    OffsetY: 2698
+    AutoOffsetX: 1093
+    AutoOffsetY: 2823
+
+  sample23:
+    base: samplecrop
+    OffsetX: 1792
+    OffsetY: 2644
+    AutoOffsetX: 1917
+    AutoOffsetY: 2768
+
+  sample33:
+    base: samplecrop
+    OffsetX: 2648
+    OffsetY: 2698
+    AutoOffsetX: 2772
+    AutoOffsetY: 2823

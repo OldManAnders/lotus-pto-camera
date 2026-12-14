@@ -2,13 +2,15 @@
 
 Wraps a pypylon ``InstantCamera`` with a small, rig-aware surface: opening and
 reconnecting the device, applying named camera presets, capturing frames as BGR
-arrays, and reading device state for the capture metadata sidecar.
+arrays, and reading device state for the capture metadata sidecar. Persistence
+is owned by the image store, not this adapter.
 """
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 from pypylon import pylon
-import cv2, time, threading, os, yaml, logging, json
+import json, threading, yaml
+from capture.interfaces import Camera
 from utils.logging_config import get_logger
 
 __PIXEL_FORMAT_MAP__ = {
@@ -54,19 +56,21 @@ SETTINGS_NODES = [
     "AutoFunctionROIOffsetX", "AutoFunctionROIOffsetY",
 ]
 
-class CameraHandler:
+class BaslerCamera(Camera):
     """Adapter around a single Basler camera.
 
     Owns the pypylon device, applies named camera presets, captures frames as
-    BGR arrays, and exposes device state for the metadata sidecar. A mutex
-    serializes grabs against the shared pylon camera object.
+    BGR arrays, and exposes device state for the metadata sidecar. The device is
+    opened by ``open()`` rather than the constructor, so building the adapter
+    touches no hardware. A mutex serializes grabs against the shared pylon
+    camera object.
 
     Attributes:
-        output_folder: Root directory for saved images.
-        ip: Camera IP address.
+        ip: Camera IP address, or ``None`` until ``open()`` discovers one.
         rig: Rig identifier used for logging context.
         logger: Logger adapter carrying component/rig context.
-        camera: Open pylon ``InstantCamera`` instance.
+        camera: Open pylon ``InstantCamera`` instance, or ``None`` before
+            ``open()``.
         camera_mutex: Lock serializing grab operations.
         last_config: Most recently applied preset, used on reconnect.
         config: Preset currently applied to the device.
@@ -74,29 +78,43 @@ class CameraHandler:
     """
 
     def __init__(self, config: Optional[Any] = None, ip: Optional[str] = None,
-                 rig: str = "", output_folder: str = "./captured_images") -> None:
-        """Open the camera and prepare the BGR converter.
+                 rig: str = "") -> None:
+        """Prepare the adapter without touching the device.
 
-        When ``ip`` is ``None`` the first available device is opened. The output
-        folder is created if missing, and ``config`` (when supplied) is applied
-        via ``load_config``.
+        The camera is opened later through ``open()``. ``config`` (when
+        supplied) is stored and applied after the device opens.
 
         Args:
             config: Optional preset as a dict or a YAML file path.
-            ip: Camera IP address; ``None`` selects the first available device.
+            ip: Camera IP address; ``None`` lets ``open()`` select the first
+                available device.
             rig: Rig identifier used for logging context.
-            output_folder: Directory where captured images are written.
-
-        Raises:
-            Exception: If the camera cannot be opened.
         """
-        # store output folder path
-        self.output_folder = output_folder
-        os.makedirs(self.output_folder, exist_ok=True)
         self.ip = ip
         self.rig = rig
         self.logger = get_logger(__name__, component="camera", rig=self.rig)
+        self.camera = None
+        self.camera_mutex = threading.Lock()
+        self.last_config = None
+        self.config = None
+        self._initial_config = config
 
+        # Converter to ensure output format is allways the same
+        self.converter = pylon.ImageFormatConverter()
+        self.converter.OutputPixelFormat = pylon.PixelType_BGR8packed
+        self.converter.OutputBitAlignment = pylon.OutputBitAlignment_MsbAligned
+
+    def open(self) -> bool:
+        """Open the Basler device.
+
+        When ``ip`` is ``None`` the first available device is opened and its IP
+        address recorded. The preset supplied to the constructor, when any, is
+        applied after the device opens.
+
+        Returns:
+            ``True`` when the device is open, otherwise ``False``. Device
+            failures are logged, not raised.
+        """
         try:
             if self.ip is None: #If not IP specified get first available device
                 device = pylon.TlFactory.GetInstance().CreateFirstDevice()
@@ -106,27 +124,20 @@ class CameraHandler:
                 self.logger.info(f"No IP specified for {self.rig}, using first available camera", extra={"event": "camera_first_available", "details": {"rig": self.rig, "ip": self.ip}})
             else:
                 device_info = pylon.DeviceInfo()
-                device_info.SetPropertyValue("IpAddress", ip)
+                device_info.SetPropertyValue("IpAddress", self.ip)
                 device = pylon.TlFactory.GetInstance().CreateFirstDevice(device_info)
                 self.camera = pylon.InstantCamera(device)
                 self.camera.Open()
                 self.ip = self.camera.GetDeviceInfo().GetIpAddress()
             self.logger.debug(f"Initialized camera handler {self.rig}", extra={"event": "camera_handler_initialized", "details": {"rig": self.rig, "ip": self.ip}})
         except Exception as e:
-            self.logger.error(f"Failed to open camera at IP: {ip if ip is not None else f'first available - {self.ip}'} - {e}", extra={"event": "camera_not_found", "details": {"ip": ip, "error": str(e)}}, exc_info=True)
-            raise
+            self.logger.error(f"Failed to open camera at IP: {self.ip if self.ip is not None else f'first available - {self.ip}'} - {e}", extra={"event": "camera_not_found", "details": {"ip": self.ip, "error": str(e)}}, exc_info=True)
+            self.camera = None
+            return False
 
-        self.camera_mutex = threading.Lock()
-        
-        # Setup config
-        self.last_config = None
-        if config:
-            self.load_config(config)
-        
-        # Converter to ensure output format is allways the same
-        self.converter = pylon.ImageFormatConverter()
-        self.converter.OutputPixelFormat = pylon.PixelType_BGR8packed
-        self.converter.OutputBitAlignment = pylon.OutputBitAlignment_MsbAligned
+        if self._initial_config is not None:
+            self.load_config(self._initial_config)
+        return True
 
     def convert_to_bgr(self, grab_result: Any) -> np.ndarray:
         """Convert a pylon grab result into a BGR array.
@@ -139,56 +150,6 @@ class CameraHandler:
         """
         PixelFormat = grab_result.PixelType
         return self.converter.Convert(grab_result).GetArray()
-
-    def save_image(self, img: np.ndarray, cam_config_name: Optional[str] = None,
-                   light_config_name: Optional[str] = None, full_path: str = "",
-                   timestamp: Optional[str] = None,
-                   metadata: Optional[Dict[str, Any]] = None
-                   ) -> Tuple[Optional[str], Optional[str]]:
-        """Write a captured frame and optional sidecar metadata to disk.
-
-        When ``full_path`` is empty the image is written under
-        ``<output_folder>/images/<YYYY-MM-DD>/`` derived from ``timestamp``. A
-        JSON sidecar is written next to the image when ``metadata`` is given.
-
-        Args:
-            img: BGR image to save.
-            cam_config_name: Camera preset name used in the filename.
-            light_config_name: Lighting preset name used in the filename.
-            full_path: Destination directory; derived from ``timestamp`` when
-                empty.
-            timestamp: Capture timestamp in ``%Y%m%d-%H%M%S`` form; defaults to
-                the current time.
-            metadata: Optional metadata mapping written as a ``.json`` sidecar.
-
-        Returns:
-            Tuple ``(image_path, json_path)``. ``image_path`` is ``None`` when
-            the image could not be written; ``json_path`` is ``None`` when no
-            metadata was supplied or the sidecar write failed.
-        """
-        if timestamp is None:
-            timestamp = time.strftime("%Y%m%d-%H%M%S")
-        filename = f"{timestamp}_{self.rig}_{cam_config_name}_{light_config_name}.png"
-        if full_path == "":
-            date_folder = time.strftime("%Y-%m-%d", time.strptime(timestamp, "%Y%m%d-%H%M%S"))
-            full_path = os.path.join(self.output_folder, "images", date_folder)
-            os.makedirs(full_path, exist_ok=True)
-        image_path = os.path.join(full_path, filename)
-        if not cv2.imwrite(image_path, img):
-            self.logger.error(f"Failed to save image to {image_path}", extra={"event": "image_save_failed", "details": {"path": image_path}})
-            return (None, None)
-        self.logger.debug(f"Image saved to {image_path}", extra={"event": "image_saved", "details": {"path": image_path}})
-        json_path = None
-        if metadata is not None:
-            json_path = os.path.splitext(image_path)[0] + ".json"
-            try:
-                with open(json_path, "w") as f:
-                    json.dump(metadata, f, indent=2)
-                self.logger.debug(f"Metadata saved to {json_path}", extra={"event": "metadata_saved", "details": {"path": json_path}})
-            except OSError as e:
-                self.logger.error(f"Metadata save failed for {json_path}: {e}", extra={"event": "metadata_save_failed", "details": {"path": json_path, "error": str(e)}})
-                json_path = None
-        return (image_path, json_path)
 
     def capture_image(self, cam_config_name: str = "default",
                       light_config_name: str = "default") -> Optional[np.ndarray]:
@@ -232,6 +193,7 @@ class CameraHandler:
         except Exception as e:
             self.logger.error(f"Capture error on {self.rig}: {e}", extra={"event": "capture_error", "details": {"rig": self.rig, "error": str(e)}}, exc_info=True)
             self.try_reconnect()
+        return None
 
     def try_reconnect(self):
         """Attempts to re-open the camera if lost."""
@@ -263,10 +225,12 @@ class CameraHandler:
 
     def close(self) -> None:
         """Close the camera connection."""
+        if self.camera is None:
+            return
         self.camera.Close()
         self.logger.info(f"Camera stopped: {self.rig}", extra={"event": "camera_stopped", "details": {"rig": self.rig}})
 
-    def load_config(self, config: Any) -> None:
+    def load_config(self, preset: Any) -> bool:
         """Apply a camera preset to the device.
 
         Accepts either a preset dict or a path to a YAML file holding one under
@@ -275,21 +239,24 @@ class CameraHandler:
         device nodes are logged but not propagated.
 
         Args:
-            config: Preset mapping or path to a YAML preset file.
+            preset: Preset mapping or path to a YAML preset file.
+
+        Returns:
+            ``True`` when every device node was written, otherwise ``False``.
 
         Raises:
-            TypeError: If ``config`` is neither a ``str`` nor a ``dict``.
+            TypeError: If ``preset`` is neither a ``str`` nor a ``dict``.
         """
-        self.last_config = config
+        self.last_config = preset
         # Convert string to dict
-        if type(config) == str:
-            with open(config, "r") as file:
+        if type(preset) == str:
+            with open(preset, "r") as file:
                 self.config = yaml.safe_load(file)["DEFAULT"]["camera_config"]
-        elif type(config) == dict: #Assume correct dict and continue
-            self.config = config
+        elif type(preset) == dict: #Assume correct dict and continue
+            self.config = preset
         else:
-            self.logger.error(f"Invalid config type: {type(config)}", extra={"event": "bad_config_type", "details": {"type": str(type(config))}})
-            raise TypeError(f"Inappropriate config type ('{type(config)}'), must be of type 'str' or 'dict'")
+            self.logger.error(f"Invalid config type: {type(preset)}", extra={"event": "bad_config_type", "details": {"type": str(type(preset))}})
+            raise TypeError(f"Inappropriate config type ('{type(preset)}'), must be of type 'str' or 'dict'")
         
         try:    
             # Image format settings
@@ -327,11 +294,13 @@ class CameraHandler:
 
             # Log completion
             self.logger.debug(f"Camera settings updated: {self.rig}", extra={"event": "camera_settings_updated", "details": {"rig": self.rig}})
+            return True
 
 
         except Exception as e:
             self.logger.error(f"Camera settings update failed: {e}", extra={"event": "settings_update_error", "details": {"rig": self.rig, "error": str(e)}}, exc_info=True)
             #self.try_reconnect()
+            return False
 
     def read_temperature(self) -> Optional[float]:
         """Read the camera's internal temperature."""

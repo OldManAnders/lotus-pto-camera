@@ -7,10 +7,11 @@ surface as ``None`` rather than being raised.
 """
 from typing import Any, Dict, Optional
 import requests
+from capture.interfaces import Microcontroller
 from utils.logging_config import get_logger
 
 
-class MicrocontrollerHandler:
+class Rp2350Microcontroller(Microcontroller):
     """HTTP control adapter for the rig microcontroller (RP2350 + W5500).
 
     Drives the rig LEDs and lens wiper, and reports device status over a small
@@ -28,7 +29,7 @@ class MicrocontrollerHandler:
 
     def __init__(self, ip: str, port: int = 80, rig: str = "",
                  timeout: float = 5, verbose: bool = False) -> None:
-        """Initialize the handler and build its logger.
+        """Initialize the adapter and build its logger.
 
         Args:
             ip: Controller IP address.
@@ -187,6 +188,17 @@ class MicrocontrollerHandler:
         if reply is None:
             self.logger.error("Wiper request failed", extra={"event": "wipe_error", "details": {}})
         return reply
+
+    def read_sensors(self) -> Dict[str, Any]:
+        """Read attached sensors.
+
+        The RP2350 firmware does not expose sensor data yet, so the mapping is
+        empty until a sensor endpoint exists.
+
+        Returns:
+            Empty mapping.
+        """
+        return {}
 
     def reset_all(self) -> Optional[Dict[str, Any]]:
         """Reset the controller to its default state.

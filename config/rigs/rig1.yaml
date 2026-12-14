@@ -1,0 +1,17 @@
+camera:
+  model: baslerace2
+  ip: 192.168.1.11
+
+microcontroller:
+  model: rp2350
+  ip: 192.168.1.101
+  port: 80
+
+psu:
+  type: unifi
+  host: "https://192.168.1.1:8443"
+  username: "aau"
+  password: "aau"
+  verify_ssl: false
+  switch_mac: "58:d6:1f:7c:65:03"
+  port: 1

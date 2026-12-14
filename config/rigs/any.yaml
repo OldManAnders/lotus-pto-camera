@@ -1,0 +1,4 @@
+microcontroller:
+  model: rp2350
+  ip: 10.42.0.146
+  port: 80
