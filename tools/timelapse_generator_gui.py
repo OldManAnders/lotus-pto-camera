@@ -2,7 +2,7 @@
 GUI for the timelapse generator tool.
 
 A thin tkinter wrapper around `TimelapseGenerator` (see timelapse_generator.py)
-and `utils.parsing`: pick an image folder, filter the captured records by rig /
+and `capture.storage`: pick an image folder, filter the captured records by rig /
 camera / lighting / date range / daily time windows, configure the ffmpeg export
 (fps, scale, codec, preset, crf, crop, overlay), then run the generation from a
 background thread so the GUI stays responsive.
@@ -23,7 +23,9 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_SCRIPT_DIR))
 sys.path.insert(0, _SCRIPT_DIR)
 
-from utils import parsing
+from capture import storage
+from capture.query import filter_records
+from capture.types import ImageRecord
 from timelapse_generator import TimelapseGenerator
 
 CODECS = ["libx264", "libx265", "mpeg4"]
@@ -579,7 +581,7 @@ class TimelapseGuiApp:
 
         Args:
             logger: Optional logger forwarded to
-                ``utils.parsing.parse_images``.
+                ``capture.storage.parse_images``.
 
         Returns:
             The parsed records for the input folder.
@@ -591,7 +593,7 @@ class TimelapseGuiApp:
         if not input_dir:
             raise ValueError("Input folder is required.")
         if self._records_cache is None or self._cache_input_dir != input_dir:
-            self._records_cache = parsing.parse_images(input_dir, logger=logger)
+            self._records_cache = storage.parse_images(input_dir, logger=logger)
             self._cache_input_dir = input_dir
         return self._records_cache
 
@@ -638,7 +640,7 @@ class TimelapseGuiApp:
                             datetime.strptime(t[1], "%H:%M").time())
                            for t in self.time_periods]
 
-        self._filtered_records = parsing.filter_records(
+        self._filtered_records = filter_records(
             records,
             camera_rig=rig,
             camera_configs=camera_configs,

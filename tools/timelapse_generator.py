@@ -9,17 +9,21 @@ import os
 import subprocess
 import tempfile
 import logging
-from utils import parsing
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
+
 from tqdm import tqdm
+
+from capture import storage
+from capture.query import filter_records
+from capture.types import ImageRecord
 
 
 class TimelapseGenerator:      
     """Encode an ordered sequence of timestamped images into a timelapse video."""
 
-    def _build_timestamp_ass(self, records: List[parsing.ImageRecord], fps: int, overlay_text: Optional[str] = None) -> str:
+    def _build_timestamp_ass(self, records: List[ImageRecord], fps: int, overlay_text: Optional[str] = None) -> str:
         """Build an ASS subtitle file containing frame timestamps.
 
         Args:
@@ -109,7 +113,7 @@ class TimelapseGenerator:
         filters.append(f"subtitles='{subtitle_path_escaped}'")
         return ",".join(filters)
 
-    def export(self, records: List[parsing.ImageRecord], output: str, fps: int = 15, scale: float = 1.0, codec: str = "libx264", preset: str = "medium", crf: int = 23, crop: Optional[Tuple[int, int, int, int]] = None, overlay_text: Optional[str] = None, progress_callback: Optional[Callable[[int, int], None]] = None) -> None:
+    def export(self, records: List[ImageRecord], output: str, fps: int = 15, scale: float = 1.0, codec: str = "libx264", preset: str = "medium", crf: int = 23, crop: Optional[Tuple[int, int, int, int]] = None, overlay_text: Optional[str] = None, progress_callback: Optional[Callable[[int, int], None]] = None) -> None:
         """Encode matched images into a timelapse video via ffmpeg.
 
         Args:
@@ -266,14 +270,14 @@ if __name__ == "__main__":
     else: logger.setLevel(logging.INFO)
     
     # Find records
-    records = parsing.parse_images(args.input, logger=logger)
+    records = storage.parse_images(args.input, logger=logger)
     records.sort(key=lambda r: r.timestamp)
 
     if len(records) <= 0:
         raise ValueError(f"No timestamped images were found in the provided directory. {args.input}")
 
     # Filter records
-    records = parsing.filter_records(
+    records = filter_records(
         records,
         camera_rig=args.rig,
         camera_configs=args.camera,

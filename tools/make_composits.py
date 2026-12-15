@@ -22,7 +22,9 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from utils import parsing
+from capture import storage
+from capture.query import filter_records
+from capture.types import ImageRecord
 from utils.composits import CompositeMethod
 
 #### Logging and filename structure ####
@@ -40,7 +42,7 @@ class TimeBin:
         img: Composited image for the bin, or ``None`` until processing runs.
     """
 
-    records: List[parsing.ImageRecord]
+    records: List[ImageRecord]
     start: datetime
     end: datetime
     img: Optional[np.ndarray] = None
@@ -55,7 +57,7 @@ class TimeBin:
         return self.start.strftime("%Y%m%d-%H%M%S")
 
 #### BIN HANDLING ####
-def assign_to_bins(records: List[parsing.ImageRecord], bins: List[TimeBin], discard_empty: bool = True) -> List[TimeBin]:
+def assign_to_bins(records: List[ImageRecord], bins: List[TimeBin], discard_empty: bool = True) -> List[TimeBin]:
     """Assign each record to the first bin whose interval contains it.
 
     Args:
@@ -76,7 +78,7 @@ def assign_to_bins(records: List[parsing.ImageRecord], bins: List[TimeBin], disc
     else:
         return bins
 
-def build_bins(records: List[parsing.ImageRecord], interval: int, width: int) -> List[TimeBin]:
+def build_bins(records: List[ImageRecord], interval: int, width: int) -> List[TimeBin]:
     """Create fixed-interval time bins spanning the records' date range.
 
     Args:
@@ -200,11 +202,11 @@ if __name__ == "__main__":
 
     # Gather all images
     logger.debug(f"Parsing images from {args.input}")
-    records = parsing.parse_images(args.input, logger=logger)
+    records = storage.parse_images(args.input, logger=logger)
 
     # Filer images based on criteria
     logger.debug(f"Filtering {len(records)} records with criteria: rig={args.rig}, camera={args.camera}, lighting={args.lighting}, date_range=({args.start}, {args.end}), time_ranges={args.time_period}")
-    records = parsing.filter_records(
+    records = filter_records(
         records,
         camera_rig=args.rig,
         camera_configs=args.camera,
