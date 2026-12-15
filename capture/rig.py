@@ -10,6 +10,7 @@ Camera and microcontroller parts are optional: a missing or disabled part is
 when the rig has no switchable PSU or PSU control is disabled.
 """
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -182,7 +183,9 @@ class StandardRig(Rig):
                 disables the delay.
         """
         for step in steps:
-            timestamp = time.strftime("%Y%m%d-%H%M%S")  # sole ground truth (filename, folder, metadata)
+            record = CaptureRecord(timestamp=datetime.now(), rig=self.name,
+                                   camera_config=step.camera_config,
+                                   light_config=step.light_config)
             self.logger.info(f"Capture {step.camera_config}/{step.light_config}", extra={"event": "rig_capture", "details": {"camera_config": step.camera_config, "light_config": step.light_config}})
 
             requested_light, light_actual = self._apply_lighting(step)
@@ -193,24 +196,18 @@ class StandardRig(Rig):
                 continue
 
             metadata = self.build_capture_metadata(
-                timestamp=timestamp,
-                cam_config_name=step.camera_config,
-                light_config_name=step.light_config,
+                record=record,
                 requested_light=requested_light,
                 light_actual=light_actual,
                 camera_meta=camera_meta,
                 camera_internal_temp=temperature,
                 capture_delay_sec=capture_delay)
-            record = CaptureRecord(timestamp=timestamp, rig=self.name,
-                                   camera_config=step.camera_config,
-                                   light_config=step.light_config)
             self.image_store.save(img, record, metadata)
 
             if capture_delay > 0:
                 time.sleep(capture_delay)
 
-    def build_capture_metadata(self, *, timestamp: str, cam_config_name: str,
-                               light_config_name: str,
+    def build_capture_metadata(self, *, record: CaptureRecord,
                                requested_light: Dict[str, Any],
                                light_actual: Optional[Dict[str, Any]],
                                camera_meta: Dict[str, Any],
@@ -219,9 +216,8 @@ class StandardRig(Rig):
         """Assemble the sidecar metadata mapping.
 
         Args:
-            timestamp: Capture timestamp shared by filename and folder.
-            cam_config_name: Camera preset name.
-            light_config_name: Lighting preset name.
+            record: Capture identity, supplying the timestamp, rig, config
+                tokens, and image filename.
             requested_light: LED values requested for the capture.
             light_actual: LED values reported by the microcontroller.
             camera_meta: Camera settings metadata from the adapter.
@@ -256,21 +252,20 @@ class StandardRig(Rig):
         return {
             "schema_version": self.SCHEMA_VERSION,
             "capture": {
-                "timestamp": timestamp,
-                "rig": self.name,
+                "timestamp": record.timestamp_token,
+                "rig": record.rig,
                 "ip": self.camera.ip if self.camera is not None else None,
-                "camera_config": cam_config_name,
+                "camera_config": record.camera_config,
                 "camera_model": camera_model,
                 "microcontroller_model": microcontroller_model,
-                "lighting_config": light_config_name,
-                "image_file": "{}_{}_{}_{}.png".format(
-                    timestamp, self.name, cam_config_name, light_config_name),
+                "lighting_config": record.light_config,
+                "image_file": record.stem + ".png",
             },
             "camera": {
                 "settings_actual": camera_meta.get("settings_actual", {})
             },
             "lighting": {
-                "requested_config": light_config_name,
+                "requested_config": record.light_config,
                 "requested": requested_light,
                 "actual": light_actual
             },

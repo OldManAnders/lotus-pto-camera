@@ -1,1 +1,1 @@
-"""Shared utilities: logging, image parsing, and UniFi PoE control."""
+"""Shared utilities: configuration loading, logging, and image compositing."""
